@@ -10,7 +10,14 @@ contexts:
     run_script_k8s:
       run_script_k8s_image: charleshoney/agent-exec:latest
       run_script_k8s_system: k8s_default
-      run_script_k8s_secret_driver_tag: 4.0.0-alpha4
+      # Replace with your own ServiceAccount, in the target namespace. CHANGE_ME
+      # is not a valid name, so leaving it fails at Job creation, naming the field.
+      # This account is what AI-run scripts get: with the service account mount
+      # path below left free, the plugin injects a real API token, so grant it only
+      # RBAC you are content to hand over -- automountServiceAccountToken is not
+      # reachable from agent_script.identity.
+      run_script_k8s_service_account: CHANGE_ME
+      run_script_k8s_secret_driver_tag: 4.1.0-dev.1
       run_script_k8s_secret_driver: hd-driver-vault
 
       agent_script:
@@ -19,11 +26,23 @@ contexts:
             - name: GH_TOKEN
               value: hd-lookup:secrets/data/{{ .ProjectName }}/git#pat
             - name: VAULT_ADDR
-              value: http://192.168.1.21:8200
+              value: http://vault.example:8200
+            # The Vault role bound to that ServiceAccount. Unlike the name above,
+            # this cannot be checked at Job creation, so a wrong value fails in-pod.
             - name: VAULT_K8S_ROLE
-              value: hdci-daemon
+              value: CHANGE_ME
+            # Keep the vault-audience token off the service account path: the
+            # admission plugin injects the API token there and skips injection
+            # silently when a user mount occupies it.
+            # The volume name is load bearing too -- never use kube-api-access*:
+            # the plugin reuses a volume with that prefix and mounts it at the
+            # service account path, which would present this vault-audience token
+            # to the pod as its API token. The old kube-api-access (no dash) missed
+            # that prefix, so it collided only by accident.
+            - name: VAULT_K8S_TOKEN_PATH
+              value: /var/run/secrets/vault/token
           volumes:
-            - name: kube-api-access
+            - name: hd-vault-token
               projected:
                 sources:
                   - serviceAccountToken:
@@ -31,5 +50,6 @@ contexts:
                       expirationSeconds: 3600
                       audience: vault
           volumeMounts:
-            - name: kube-api-access
-              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            - name: hd-vault-token
+              mountPath: /var/run/secrets/vault
+              readOnly: true
