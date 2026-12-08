@@ -31,7 +31,9 @@ jobs:
         go-version: '1.25'
 
     - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v6
+      uses: golangci/golangci-lint-action@v9
       with:
-        version: latest
+        # Pinned: the action's 'latest' resolved to golangci-lint v1.64.8, built
+        # with go1.24, which refuses to lint a module targeting go1.25.11.
+        version: v2.15.0
         args: --timeout=5m
